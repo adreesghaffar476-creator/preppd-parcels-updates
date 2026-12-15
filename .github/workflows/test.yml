@@ -1,0 +1,28 @@
+name: Windows test
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to test, for example 0.2.1 (must be live)
+        required: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [parcels, employee]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./test.ps1 -App ${{ matrix.app }} -Version $env:VERSION
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}
+          path: C:\t\out
