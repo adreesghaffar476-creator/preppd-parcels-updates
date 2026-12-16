@@ -65,6 +65,10 @@ Run-Normal "C:\t\$setup" '/S'
 Wait-For 'installs' 300 { (Find-Exe) -and -not (Get-Process -Name ($setup -replace '\.exe$','') -ErrorAction SilentlyContinue) } | Out-Null
 Start-Sleep 3
 if ((Installed-Version) -ne $Version) { throw 'wrong version installed' }
+# The program file carries the PREPP'D logo and name (desktop icon, taskbar, Task Manager), not Electron's
+$i = [System.Drawing.Icon]::ExtractAssociatedIcon((Find-Exe)).ToBitmap(); $i.Save("$out\icon.png"); $c = $i.GetPixel(16, 2)
+$label = (Get-Item (Find-Exe)).VersionInfo.FileDescription
+if ([Math]::Abs($c.R - 214) + [Math]::Abs($c.G - 118) + [Math]::Abs($c.B - 127) -gt 40 -or $label -ne $name) { throw "FAIL  wrong logo or name: $c, $label" }; Ok "has the PREPP'D logo and name"
 if (-not (Window)) { Run-Normal (Find-Exe) }
 Wait-For 'opens a window' 120 { Window } | Out-Null
 if ($main) {
