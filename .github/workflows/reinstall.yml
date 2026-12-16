@@ -1,4 +1,5 @@
 name: Reinstall test
+run-name: Reinstall ${{ inputs.from }} to ${{ inputs.to }}
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [normal, admin]
+        mode: [normal, admin, locked]
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
