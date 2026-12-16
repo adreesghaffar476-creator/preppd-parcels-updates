@@ -92,8 +92,20 @@ Wait-For 'opens locked when a password is set' 120 { Find-Button 'Unlock' } | Ou
 Wait-For 'Windows answers about fingerprint, face or PIN' 60 { Select-String -Path $log -Pattern 'Windows Hello (Available|DeviceNotPresent|NotConfiguredForUser|DisabledByPolicy|DeviceBusy)' -Quiet } | Out-Null
 (Select-String -Path $log -Pattern 'Windows Hello').Line | Write-Host
 Start-Sleep 5; Shot '1b-locked'; Keep '1b-locked'
-(Find-Button 'Password').SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('test-pass-1{ENTER}')
-Wait-For 'the password opens it' 30 { Select-String -Path $log -Pattern 'lock: opened' -Quiet } | Out-Null
+Add-Type -Namespace T -Name W -MemberDefinition '[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);'
+function Opened { Select-String -Path $log -Pattern 'lock: opened' -Quiet }
+(New-Object -ComObject WScript.Shell).AppActivate((Window).Id) | Out-Null; [T.W]::SetForegroundWindow((Window).MainWindowHandle) | Out-Null; Start-Sleep 2
+[System.Windows.Forms.SendKeys]::SendWait('wrong-pass{ENTER}'); Start-Sleep 3
+if (Opened) { throw 'FAIL  a wrong password opened it' }; Shot '1c-wrong'
+[System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('test-pass-1{ENTER}'); Start-Sleep 4
+if (Opened) { Ok 'typing works without clicking the box first' } else {
+  Write-Host 'NOTE  typing needs a click in the box first'; Shot '1d-noclick'
+  $u = (Find-Button 'Unlock').Current.BoundingRectangle
+  [T.W]::SetCursorPos($u.X + $u.Width / 2, $u.Y - 60) | Out-Null; [T.W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [T.W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
+  [System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('test-pass-1{ENTER}')
+}
+Wait-For 'the password opens it' 30 { Opened } | Out-Null
+Start-Sleep 3; Shot '1e-opened'
 Stop-App; Remove-Item "$data\app-lock.json"
 
 # 2. Make it look older, so the live version counts as new
