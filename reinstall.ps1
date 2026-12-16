@@ -10,8 +10,8 @@ function Run-Normal($file, $arguments = '') {
   Set-Content $cmd "@start `"`" `"$file`" $arguments" -Encoding ascii
   runas /trustlevel:0x20000 /machine:amd64 $cmd | Out-Null
 }
-function Dir { $k = Get-ChildItem HKCU:\Software -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('ShortcutName') -eq $name } | Select-Object -First 1; if ($k) { $k.GetValue('InstallLocation') } else { $dir } }
-function Version { try { (Get-Content "$(Dir)\resources\app\package.json" -Raw | ConvertFrom-Json).version } catch { 'none' } }
+function Install-Dir { $k = Get-ChildItem HKCU:\Software -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('ShortcutName') -eq $name } | Select-Object -First 1; if ($k) { $k.GetValue('InstallLocation') } else { $dir } }
+function Version { try { (Get-Content "$(Install-Dir)\resources\app\package.json" -Raw | ConvertFrom-Json).version } catch { 'none' } }
 function Install($v) {
   $n = "PREPPD-Parcels-Setup-$v"
   curl.exe -sSfL --retry 3 -o "C:\t\$n.exe" "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$n.exe"; if ($LASTEXITCODE) { throw "can't download $v" }
@@ -26,12 +26,12 @@ else { if ($Mode -eq 'admin') { Start-Process $exe } else { Run-Normal $exe }; S
 Write-Host "running before: $((Get-Process | Where-Object { $_.Path -like "$dir\*" } | Group-Object Name | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')"
 Install $To
 Write-Host "running after: $((Get-Process | Where-Object { $_.Path -like "$dir\*" } | Group-Object Name | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')"
-Write-Host "installed in: $(Dir)"; Get-ChildItem (Split-Path $dir) | ForEach-Object { Write-Host "folder: $($_.Name)" }
+Write-Host "installed in: $(Install-Dir)"; Get-ChildItem (Split-Path $dir) | ForEach-Object { Write-Host "folder: $($_.Name)" }
 if ((Version) -ne $To) { throw "FAIL  $Mode - $To did not replace $From" }
 Write-Host "PASS  $Mode - $To replaced $From"
 # It must open, and the desktop icon must lead to the new copy
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\$name.lnk").TargetPath
-if ($link -ne "$(Dir)\$name.exe") { throw "FAIL  the desktop icon leads to $link" }; Write-Host 'PASS  the desktop icon leads to the new version'
+if ($link -ne "$(Install-Dir)\$name.exe") { throw "FAIL  the desktop icon leads to $link" }; Write-Host 'PASS  the desktop icon leads to the new version'
 Run-Normal $link; $end = (Get-Date).AddSeconds(120); $log = "$env:APPDATA\PREPPD Parcels\app.log"
 while (-not (Select-String -Path $log -Pattern 'Ready in' -Quiet -ErrorAction SilentlyContinue)) { if ((Get-Date) -gt $end) { Get-Content $log -Tail 20; throw 'FAIL  it does not open' }; Start-Sleep 2 }
 Write-Host 'PASS  it opens'
