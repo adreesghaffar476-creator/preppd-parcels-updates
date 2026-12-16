@@ -33,7 +33,7 @@ Write-Host "PASS  $Mode - $To replaced $From"
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\$name.lnk").TargetPath
 if ($link -ne "$(Install-Dir)\$name.exe") { throw "FAIL  the desktop icon leads to $link" }; Write-Host 'PASS  the desktop icon leads to the new version'
 Run-Normal $link; $end = (Get-Date).AddSeconds(120); $log = "$env:APPDATA\PREPPD Parcels\app.log"
-while (-not (Select-String -Path $log -Pattern 'Ready in' -Quiet -ErrorAction SilentlyContinue)) { if ((Get-Date) -gt $end) { Get-Content $log -Tail 20; throw 'FAIL  it does not open' }; Start-Sleep 2 }
+while (-not ((Test-Path $log) -and (Select-String -Path $log -Pattern 'Ready in' -Quiet))) { if ((Get-Date) -gt $end) { Get-Content $log -Tail 20; throw 'FAIL  it does not open' }; Start-Sleep 2 }
 Write-Host 'PASS  it opens'
 if ($lock) { # when the file is free again, the next install must work too and clear the left-over folder
   $lock.Close(); Install $To
