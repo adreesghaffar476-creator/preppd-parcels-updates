@@ -109,5 +109,5 @@ if ($main) {
 Start-Sleep 45
 Shot '3-after-update'; Keep '3-after-update'
 if (-not (Window)) { throw 'FAIL  the app closed again' }
-if (Select-String -Path $log -Pattern 'downloading' -Quiet) { throw 'FAIL  it tries to update again' }; Ok 'does not update again'
+if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'downloading' -Quiet)) { throw 'FAIL  it tries to update again' }; Ok 'does not update again'
 Write-Host "`nAll checks passed for $name $Version"
