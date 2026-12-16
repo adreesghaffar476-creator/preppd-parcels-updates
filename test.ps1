@@ -76,6 +76,7 @@ if ($main) {
 } else { Start-Sleep 10; Set-Content "$data\keep.txt" 'kept' }
 Shot '1-first-start'; Keep '1-first-start'
 Stop-App; Ok 'closes'
+if ($main) { if (-not (Select-String -Path $log -Pattern 'stopped \(0\)' -Quiet)) { Get-Content $log -Tail 15; throw 'FAIL  the database was not stopped cleanly' }; Ok 'database stopped cleanly' }
 
 # The app lock: opens locked when a password is set, and Windows Hello can be asked for (test machines have no fingerprint reader)
 Copy-Item "$PSScriptRoot\app-lock.json" "$data\app-lock.json"
@@ -99,14 +100,18 @@ function Opened { Select-String -Path $log -Pattern 'lock: opened' -Quiet }
 if (Opened) { throw 'FAIL  a wrong password opened it' }; Shot '1c-wrong'
 [System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('test-pass-1{ENTER}'); Start-Sleep 4
 if (Opened) { Ok 'typing works without clicking the box first' } else {
-  Write-Host 'NOTE  typing needs a click in the box first'; Shot '1d-noclick'
-  $u = (Find-Button 'Unlock').Current.BoundingRectangle
-  [T.W]::SetCursorPos($u.X + $u.Width / 2, $u.Y - 60) | Out-Null; [T.W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [T.W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
-  [System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('test-pass-1{ENTER}')
+  Shot '1d-noclick'; throw 'FAIL  typing needs a click in the box first'
 }
 Wait-For 'the password opens it' 30 { Opened } | Out-Null
 Start-Sleep 3; Shot '1e-opened'
 Stop-App; Remove-Item "$data\app-lock.json"
+
+# Run as administrator (this test machine's own sign-in), which the database used to refuse
+if ($main) {
+  Start-Process (Find-Exe)
+  Wait-For 'also works as administrator' 120 { Login-Page } | Out-Null
+  Stop-App
+}
 
 # 2. Make it look older, so the live version counts as new
 $r = Join-Path (Split-Path (Find-Exe)) 'resources'
