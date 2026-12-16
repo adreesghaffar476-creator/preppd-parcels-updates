@@ -34,3 +34,22 @@ jobs:
         with:
           name: ${{ matrix.app }}
           path: C:\t\out
+  # Over the version customers have now: while it's open, opened as administrator, and with one of its files held open
+  reinstall:
+    if: inputs.staged
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, admin, locked]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $live = (Invoke-RestMethod "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/parcels.json" -Headers @{ Accept = '*/*' })
+          if ($live -is [byte[]]) { $live = [Text.Encoding]::UTF8.GetString($live) }
+          if ($live -is [string]) { $live = $live | ConvertFrom-Json }
+          ./reinstall.ps1 -From $live.version -To $env:VERSION -Mode ${{ matrix.mode }}
