@@ -1,6 +1,6 @@
 # Installs the app like a customer would, opens it, makes it look like an older version, lets its own updater
 # bring it to the live version, and checks that it opens again with its data.
-param([ValidateSet('parcels','employee')][string]$App, [string]$Version)
+param([ValidateSet('parcels','employee')][string]$App, [string]$Version, [switch]$Staged)
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'bad version' }
 $main = $App -eq 'parcels'
@@ -113,10 +113,18 @@ if ($main) {
   Stop-App
 }
 
-# 2. Make it look older, so the live version counts as new
+# 2. Make it look older, so the new version counts as new. Staged: it isn't live yet, so the old copy looks at the hidden
+#    release instead (staged.mjs). The version it installs has the normal address again.
 $r = Join-Path (Split-Path (Find-Exe)) 'resources'
 if ($main) { $p = "$r\app\package.json" } else { npx --yes "@electron/asar@3" extract "$r\app.asar" C:\t\old; $p = 'C:\t\old\package.json' }
 [IO.File]::WriteAllText($p, (Get-Content $p -Raw).Replace("`"$Version`"", '"0.0.1"'))
+if ($Staged) {
+  $s = if ($main) { "$r\app\desktop\update-source.json" } else { 'C:\t\old\main.cjs' }
+  $t = Get-Content $s -Raw -Encoding utf8; $real = "https://github.com/$env:GITHUB_REPOSITORY/releases"
+  if (-not $t.Contains($real)) { throw 'update address not found' }
+  [IO.File]::WriteAllText($s, $t.Replace($real, 'http://127.0.0.1:8099'))
+  Start-Process node -ArgumentList "`"$PSScriptRoot\staged.mjs`"", $Version -WindowStyle Hidden
+}
 if (-not $main) { npx --yes "@electron/asar@3" pack C:\t\old "$r\app.asar" }
 if ((Installed-Version) -ne '0.0.1') { throw 'could not make the old copy' }
 

@@ -1,10 +1,18 @@
 name: Windows test
+run-name: Windows test ${{ inputs.version }} ${{ inputs.id }}
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to test, for example 0.2.1 (must be live)
+        description: Version to test, for example 0.2.1
         required: true
+      staged:
+        description: The version is uploaded but not live yet
+        type: boolean
+        default: false
+      id:
+        description: Any text, shown in the name of the run
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -20,7 +28,7 @@ jobs:
       - shell: pwsh
         env:
           VERSION: ${{ inputs.version }}
-        run: ./test.ps1 -App ${{ matrix.app }} -Version $env:VERSION
+        run: ./test.ps1 -App ${{ matrix.app }} -Version $env:VERSION -Staged:$${{ inputs.staged }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
