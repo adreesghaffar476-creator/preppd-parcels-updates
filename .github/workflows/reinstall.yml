@@ -1,0 +1,21 @@
+name: Reinstall test
+on:
+  workflow_dispatch:
+    inputs:
+      from: { description: Older version, required: true }
+      to: { description: Newer version, required: true }
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        env: { FROM: "${{ inputs.from }}", TO: "${{ inputs.to }}" }
+        run: ./reinstall.ps1 -From $env:FROM -To $env:TO -Mode ${{ matrix.mode }}
