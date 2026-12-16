@@ -77,6 +77,25 @@ if ($main) {
 Shot '1-first-start'; Keep '1-first-start'
 Stop-App; Ok 'closes'
 
+# The app lock: opens locked when a password is set, and Windows Hello can be asked for (test machines have no fingerprint reader)
+Copy-Item "$PSScriptRoot\app-lock.json" "$data\app-lock.json"
+Run-Normal (Find-Exe)
+function Find-Button($text) {
+  $ids = (Get-Process -Name $name -ErrorAction SilentlyContinue).Id
+  foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.ProcessId -notin $ids) { continue }
+    $b = $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $text)))
+    if ($b) { return $b }
+  }
+}
+Wait-For 'opens locked when a password is set' 120 { Find-Button 'Unlock' } | Out-Null
+Wait-For 'Windows answers about fingerprint, face or PIN' 60 { Select-String -Path $log -Pattern 'Windows Hello (Available|DeviceNotPresent|NotConfiguredForUser|DisabledByPolicy|DeviceBusy)' -Quiet } | Out-Null
+(Select-String -Path $log -Pattern 'Windows Hello').Line | Write-Host
+Start-Sleep 5; Shot '1b-locked'; Keep '1b-locked'
+(Find-Button 'Password').SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('test-pass-1{ENTER}')
+Wait-For 'the password opens it' 30 { Select-String -Path $log -Pattern 'lock: opened' -Quiet } | Out-Null
+Stop-App; Remove-Item "$data\app-lock.json"
+
 # 2. Make it look older, so the live version counts as new
 $r = Join-Path (Split-Path (Find-Exe)) 'resources'
 if ($main) { $p = "$r\app\package.json" } else { npx --yes "@electron/asar@3" extract "$r\app.asar" C:\t\old; $p = 'C:\t\old\package.json' }
