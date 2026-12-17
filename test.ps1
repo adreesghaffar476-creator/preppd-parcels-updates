@@ -72,7 +72,12 @@ if (-not $main) {
 $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$Version/$setup"
 curl.exe -sSfL --retry 3 -o "C:\t\$setup" $url; if ($LASTEXITCODE) { throw "can't download $url" }
 Run-Normal "C:\t\$setup" '/S'
-Wait-For 'installs' 300 { (Find-Exe) -and -not (Get-Process -Name ($setup -replace '\.exe$','') -ErrorAction SilentlyContinue) } | Out-Null
+Start-Sleep 5
+Wait-For 'installs' 400 {
+  if (-not (Find-Exe) -or (Get-Process -Name ($setup -replace '\.exe$','') -ErrorAction SilentlyContinue)) { return $false }
+  $r = Join-Path (Split-Path (Find-Exe)) 'resources'
+  ((Test-Path "$r\app\package.json") -or (Test-Path "$r\app.asar")) -and (Installed-Version) -eq $Version
+} | Out-Null
 Start-Sleep 3
 if ((Installed-Version) -ne $Version) { throw 'wrong version installed' }
 # The program file carries the PREPP'D logo and name (desktop icon, taskbar, Task Manager), not Electron's
