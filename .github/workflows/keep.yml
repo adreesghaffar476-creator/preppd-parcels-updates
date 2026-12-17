@@ -1,0 +1,19 @@
+name: Keep test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          cd keep; npm i --no-audit --no-fund electron@45.6.2 | Out-Null; node node_modules/electron/install.js
+          $e = (Resolve-Path node_modules/electron/dist/electron.exe).Path
+          foreach ($t in 'close,1','close,20','exit,1','exit,20','kill,1','kill,20') {
+            $env:D = "C:\k\$($t -replace ',','-')"; New-Item -ItemType Directory -Force C:\k | Out-Null
+            foreach ($m in 'save','load','load') { $env:T = "$m,$t"; $p = Start-Process $e -ArgumentList '.' -PassThru; if (-not $p.WaitForExit(60000)) { $p | Stop-Process -Force; Add-Content "$env:D.txt" '  hung' }; Start-Sleep 1 }
+            Write-Host "RESULT $t"; Get-Content "$env:D.txt" | ForEach-Object { Write-Host "RESULT $_" }
+          }
