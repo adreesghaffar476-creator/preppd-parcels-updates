@@ -82,6 +82,39 @@ Shot '1-first-start'; Keep '1-first-start'
 Stop-App; Ok 'closes'
 if ($main) { if (-not (Select-String -Path $log -Pattern 'stopped \(0\)' -Quiet)) { Get-Content $log -Tail 15; throw 'FAIL  the database was not stopped cleanly' }; Ok 'database stopped cleanly' }
 
+# The employee's code: typed once, then never asked for again, however the app was closed
+function Find-Edit {
+  $id = (Window).Id; if (-not $id) { return }
+  foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.ProcessId -ne $id) { continue }
+    $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)))
+  }
+}
+function Never-Asked($how) {
+  Wait-For "knows the code after $how" 90 { Select-String -Path $log -Pattern 'saved code: ok' -Quiet } | Out-Null
+  Start-Sleep 6; Shot "code-$($how -replace '\W','-')"; Keep "code-$($how -replace '\W','-')"
+  if (Find-Button 'Link this computer') { throw "FAIL  asks for the code again after $how" }
+}
+if (-not $main -and $env:CODE) {
+  Run-Normal (Find-Exe)
+  Wait-For 'asks for the code the first time' 120 { Find-Button 'Link this computer' } | Out-Null
+  $edit = Wait-For 'has a box for the code' 30 { Find-Edit }
+  $edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($env:CODE); Start-Sleep 1
+  (Find-Button 'Link this computer').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $end = (Get-Date).AddSeconds(60)
+  while (-not ((Test-Path "$data\code.bin") -and (Test-Path "$data\code.win")) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }
+  Procs | Stop-Process -Force # like a laptop that is switched off right after typing the code
+  if (-not (Test-Path "$data\code.win")) { Shot 'failed'; throw 'FAIL  the code was not saved' }
+  foreach ($f in 'code.bin', 'code.win') { if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$data\$f")).Contains($env:CODE.Split('-')[0])) { throw "FAIL  $f is readable" } }
+  Start-Sleep 3; Run-Normal (Find-Exe); Never-Asked 'a sudden stop'
+  Stop-App; Run-Normal (Find-Exe); Never-Asked 'a normal close'
+  Stop-App; Remove-Item "$data\Local State" -Force; Run-Normal (Find-Exe); Never-Asked 'losing the key file'
+  Select-String -Path $log -Pattern 'second copy' | ForEach-Object { Write-Host $_.Line }
+  Stop-App; Remove-Item "$data\code.win" -Force; Run-Normal (Find-Exe); Never-Asked 'losing the second copy'
+  Wait-For 'makes the second copy again' 60 { Test-Path "$data\code.win" } | Out-Null
+  Stop-App
+}
+
 # The app lock: opens locked when a password is set, and Windows Hello can be asked for (test machines have no fingerprint reader)
 Copy-Item "$PSScriptRoot\app-lock.json" "$data\app-lock.json"
 Run-Normal (Find-Exe)
@@ -153,7 +186,7 @@ if ($main) {
   if ((Db 'select v from update_test') -notmatch 'kept') { throw 'FAIL  the data is gone' }; Ok 'data is still there'
   if ((Get-FileHash "$data\config.json").Hash -ne $key) { throw 'FAIL  the keys changed' }; Ok 'keys unchanged'
   if (-not (Get-ChildItem ([Environment]::GetFolderPath('MyDocuments')) -Recurse -Filter '*-before-update.tar.gz')) { throw 'FAIL  no backup before the update' }; Ok 'backup made before the update'
-} else { if ((Get-Content "$data\keep.txt") -ne 'kept') { throw 'FAIL  settings are gone' }; Ok 'settings are still there' }
+} else { if ($env:CODE) { Never-Asked 'the update' }; if ((Get-Content "$data\keep.txt") -ne 'kept') { throw 'FAIL  settings are gone' }; Ok 'settings are still there' }
 Start-Sleep 45
 Shot '3-after-update'; Keep '3-after-update'
 if (-not (Window)) { throw 'FAIL  the app closed again' }
