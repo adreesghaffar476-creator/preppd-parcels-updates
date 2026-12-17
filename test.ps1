@@ -52,13 +52,23 @@ function Db($sql) {
 }
 function Installed-Version {
   $r = Join-Path (Split-Path (Find-Exe)) 'resources'
-  if ($main) { return (Get-Content "$r\app\package.json" -Raw | ConvertFrom-Json).version }
+  if (Test-Path "$r\app\package.json") { return (Get-Content "$r\app\package.json" -Raw | ConvertFrom-Json).version }
   Remove-Item C:\t\look -Recurse -Force -ErrorAction SilentlyContinue
   npx --yes "@electron/asar@3" extract "$r\app.asar" C:\t\look | Out-Null
   (Get-Content C:\t\look\package.json -Raw | ConvertFrom-Json).version
 }
 
-# 1. Install and open
+# 1. Install and open. Employees get it over the version that is live now.
+if (-not $main) {
+  $was = Invoke-RestMethod "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/employee.json" -Headers @{ Accept = '*/*' }
+  if ($was -is [byte[]]) { $was = [Text.Encoding]::UTF8.GetString($was) }; if ($was -is [string]) { $was = $was | ConvertFrom-Json }
+  if ($was.version -ne $Version) {
+    curl.exe -sSfL --retry 3 -o C:\t\live.exe "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$($was.file)"; if ($LASTEXITCODE) { throw "can't download the live version" }
+    Run-Normal 'C:\t\live.exe' '/S'
+    Wait-For "the live version $($was.version) installs first" 300 { (Find-Exe) -and -not (Get-Process -Name live -ErrorAction SilentlyContinue) } | Out-Null
+    Start-Sleep 3
+  }
+}
 $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$Version/$setup"
 curl.exe -sSfL --retry 3 -o "C:\t\$setup" $url; if ($LASTEXITCODE) { throw "can't download $url" }
 Run-Normal "C:\t\$setup" '/S'
@@ -104,6 +114,16 @@ function Never-Asked($how) {
   Start-Sleep 6; Shot "code-$($how -replace '\W','-')"; Keep "code-$($how -replace '\W','-')"
   if (Find-Button 'Link this computer') { throw "FAIL  asks for the code again after $how" }
 }
+function Copy-Db($sql) {
+  $d = "$data\parcels"; $port = (Get-Content "$d\db\postmaster.pid")[3]
+  $js = "const {Client}=require('pg');const c=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));(async()=>{const d=new Client({host:'127.0.0.1',port:+process.argv[3],user:'preppd',password:c.pgPassword,database:'postex'});await d.connect();const r=await d.query(process.argv[2]);console.log(JSON.stringify(r.rows??[]));await d.end()})().catch(e=>{console.error(e.message);process.exit(1)})"
+  Push-Location (Join-Path (Split-Path (Find-Exe)) 'resources\app'); try { $r = node -e $js "$d\config.json" $sql $port; if ($LASTEXITCODE) { throw 'database question failed' }; $r } finally { Pop-Location }
+}
+function Own-Copy($how) {
+  Wait-For "own copy opens after $how" 180 { Select-String -Path $log -Pattern 'own copy: ready' -Quiet } | Out-Null
+  Wait-For "parcels screens after $how" 90 { Find-Button 'Orders' } | Out-Null
+  if ((Copy-Db 'select name from "City" where id = ''t1''') -notmatch 'Testpur') { throw "FAIL  the employee's data is gone after $how" }; Ok "data is there after $how"
+}
 if (-not $main -and $env:CODE) {
   Run-Normal (Find-Exe)
   Wait-For 'asks for the code the first time' 120 { Find-Button 'Link this computer' } | Out-Null
@@ -118,10 +138,19 @@ if (-not $main -and $env:CODE) {
   Start-Sleep 3; Run-Normal (Find-Exe); Never-Asked 'a sudden stop'
   Stop-App; Run-Normal (Find-Exe); Never-Asked 'a normal close'
   Stop-App; Remove-Item "$data\Local State" -Force; Run-Normal (Find-Exe); Never-Asked 'losing the key file'
+  # The owner's computer is off (there is none here): work starts anyway, and goes on after closing
+  $go = Wait-For 'offers to work without the owner' 120 { Find-Button 'Start working now' }
+  Shot 'alone-offer'; $go.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Wait-For 'works without the owner' 240 { Select-String -Path $log -Pattern "own copy: started without the owner" -Quiet } | Out-Null
+  Wait-For 'shows the parcels screens' 90 { Find-Button 'Orders' } | Out-Null
+  Start-Sleep 5; Shot 'alone-open'; Keep 'alone-open'
+  Copy-Db "insert into \"City\" (id, name) values ('t1', 'Testpur')"
   Select-String -Path $log -Pattern 'second copy' | ForEach-Object { Write-Host $_.Line }
-  Stop-App; Remove-Item "$data\code.win" -Force; Run-Normal (Find-Exe); Never-Asked 'losing the second copy'
+  Stop-App; Remove-Item "$data\code.win" -Force; Run-Normal (Find-Exe); Never-Asked 'losing the second copy'; Own-Copy 'a normal close'
   Wait-For 'makes the second copy again' 60 { Test-Path "$data\code.win" } | Out-Null
+  Procs | Stop-Process -Force; Start-Sleep 3; Run-Normal (Find-Exe); Own-Copy 'a sudden stop'
   Stop-App
+  if (-not (Select-String -Path $log -Pattern 'stopped \(0\)' -Quiet)) { Get-Content $log -Tail 15; throw 'FAIL  the database was not stopped cleanly' }; Ok 'database stopped cleanly'
 }
 
 # The app lock: opens locked when a password is set, and Windows Hello can be asked for (test machines have no fingerprint reader)
@@ -154,16 +183,15 @@ if ($main) {
 # 2. Make it look older, so the new version counts as new. Staged: it isn't live yet, so the old copy looks at the hidden
 #    release instead (staged.mjs). The version it installs has the normal address again.
 $r = Join-Path (Split-Path (Find-Exe)) 'resources'
-if ($main) { $p = "$r\app\package.json" } else { npx --yes "@electron/asar@3" extract "$r\app.asar" C:\t\old; $p = 'C:\t\old\package.json' }
+$p = "$r\app\package.json"
 [IO.File]::WriteAllText($p, (Get-Content $p -Raw).Replace("`"$Version`"", '"0.0.1"'))
 if ($Staged) {
-  $s = if ($main) { "$r\app\desktop\update-source.json" } else { 'C:\t\old\main.cjs' }
+  $s = if ($main) { "$r\app\desktop\update-source.json" } else { "$r\app\main.cjs" }
   $t = Get-Content $s -Raw -Encoding utf8; $real = "https://github.com/$env:GITHUB_REPOSITORY/releases"
   if (-not $t.Contains($real)) { throw 'update address not found' }
   [IO.File]::WriteAllText($s, $t.Replace($real, 'http://127.0.0.1:8099'))
   Start-Process node -ArgumentList "`"$PSScriptRoot\staged.mjs`"", $Version -WindowStyle Hidden
 }
-if (-not $main) { npx --yes "@electron/asar@3" pack C:\t\old "$r\app.asar" }
 if ((Installed-Version) -ne '0.0.1') { throw 'could not make the old copy' }
 
 # 3. Open the old copy; its own updater must find, download, check and offer the new version
@@ -187,7 +215,7 @@ if ($main) {
   if ((Db 'select v from update_test') -notmatch 'kept') { throw 'FAIL  the data is gone' }; Ok 'data is still there'
   if ((Get-FileHash "$data\config.json").Hash -ne $key) { throw 'FAIL  the keys changed' }; Ok 'keys unchanged'
   if (-not (Get-ChildItem ([Environment]::GetFolderPath('MyDocuments')) -Recurse -Filter '*-before-update.tar.gz')) { throw 'FAIL  no backup before the update' }; Ok 'backup made before the update'
-} else { if ($env:CODE) { Never-Asked 'the update' }; if ((Get-Content "$data\keep.txt") -ne 'kept') { throw 'FAIL  settings are gone' }; Ok 'settings are still there' }
+} else { if ($env:CODE) { Never-Asked 'the update'; Own-Copy 'the update' }; if ((Get-Content "$data\keep.txt") -ne 'kept') { throw 'FAIL  settings are gone' }; Ok 'settings are still there' }
 Start-Sleep 45
 Shot '3-after-update'; Keep '3-after-update'
 if (-not (Window)) { throw 'FAIL  the app closed again' }
