@@ -149,7 +149,7 @@ if (-not $main -and $env:CODE) {
   Wait-For 'works without the owner' 240 { Select-String -Path $log -Pattern "own copy: started without the owner" -Quiet } | Out-Null
   Wait-For 'shows the parcels screens' 90 { Find-Button 'Orders' } | Out-Null
   Start-Sleep 5; Shot 'alone-open'; Keep 'alone-open'
-  Copy-Db "insert into \"City\" (id, name) values ('t1', 'Testpur')"
+  Copy-Db 'insert into "City" (id, name) values (''t1'', ''Testpur'')'
   Select-String -Path $log -Pattern 'second copy' | ForEach-Object { Write-Host $_.Line }
   Stop-App; Remove-Item "$data\code.win" -Force; Run-Normal (Find-Exe); Never-Asked 'losing the second copy'; Own-Copy 'a normal close'
   Wait-For 'makes the second copy again' 60 { Test-Path "$data\code.win" } | Out-Null
