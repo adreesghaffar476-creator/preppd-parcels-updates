@@ -82,6 +82,15 @@ Shot '1-first-start'; Keep '1-first-start'
 Stop-App; Ok 'closes'
 if ($main) { if (-not (Select-String -Path $log -Pattern 'stopped \(0\)' -Quiet)) { Get-Content $log -Tail 15; throw 'FAIL  the database was not stopped cleanly' }; Ok 'database stopped cleanly' }
 
+function Find-Button($text) {
+  $ids = (Get-Process -Name $name -ErrorAction SilentlyContinue).Id
+  foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.ProcessId -notin $ids) { continue }
+    $b = $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $text)))
+    if ($b) { return $b }
+  }
+}
+
 # The employee's code: typed once, then never asked for again, however the app was closed
 function Find-Edit {
   $id = (Window).Id; if (-not $id) { return }
@@ -118,14 +127,6 @@ if (-not $main -and $env:CODE) {
 # The app lock: opens locked when a password is set, and Windows Hello can be asked for (test machines have no fingerprint reader)
 Copy-Item "$PSScriptRoot\app-lock.json" "$data\app-lock.json"
 Run-Normal (Find-Exe)
-function Find-Button($text) {
-  $ids = (Get-Process -Name $name -ErrorAction SilentlyContinue).Id
-  foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
-    if ($w.Current.ProcessId -notin $ids) { continue }
-    $b = $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $text)))
-    if ($b) { return $b }
-  }
-}
 Wait-For 'opens locked when a password is set' 120 { Find-Button 'Unlock' } | Out-Null
 Wait-For 'Windows answers about fingerprint, face or PIN' 60 { Select-String -Path $log -Pattern 'Windows Hello (Available|DeviceNotPresent|NotConfiguredForUser|DisabledByPolicy|DeviceBusy)' -Quiet } | Out-Null
 (Select-String -Path $log -Pattern 'Windows Hello').Line | Write-Host
